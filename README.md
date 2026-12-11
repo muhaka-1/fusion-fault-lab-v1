@@ -20,7 +20,8 @@ module at a time; each module ends in tests that pass.
 | M11 · Bus and processes | done |
 | M12 · EKF in C, parity with Python | done |
 | M13 · Nav node on the bus | done |
-| M14 · Bench | next |
+| M14 · Bench | done |
+| M15 | next |
 
 ## M1 · Simulator
 
@@ -431,3 +432,67 @@ PYTHONPATH=src python3 -m fusionlab.sensorplay --scenario gnss_jump --plot   # 4
 ```
 
 ![the nav node on the bus](docs/m13_onbus.png)
+
+## M14 · The bench: the whole car around the target, measured
+
+Until now each module had its own small driver: the mini bench typed switches by hand (M11), the
+sensor player replayed a drive (M13). M14 joins them into **one bench** that plays everything that
+is not the target, breaks it on purpose, and measures what the target does about it:
+
+```
+ bench (Python)                                                     target (C)
+ vehicle (M1 sim) ─▶ IMU, WHEEL, GNSS (+ M4 faults) ──────────────▶ nav ──┐ NAV_STATE
+                 └─▶ engine ECU: speed, rpm, MIL ─┐                       ▼
+ input board: stalk, switches, contact bounce ────┴─ INPUTS, ENGINE ─▶ cluster_core ── CLUSTER_A/B ─┐
+ CAN faults: drop, corrupt, freeze counter, implausible                                            │
+ ◀──────────────────────── listens to everything: reaction times, speed needle, nav error ◀────────┘
+```
+
+* **The drive** (`STANDARD` in `src/fusionlab/bench.py`, `python3 -m fusionlab.bench list`): 40 s
+  on the M1 road. Every step is an action plus what the cluster must show and how fast, with the
+  rule it comes from. Two *holds* must be true on every frame in a window.
+* **Contact bounce:** for 15 ms after a change the input board reads the old level once more,
+  like a real contact. R1 debouncing must hide it, and one press must toggle the hazards once.
+* **CAN faults:** `drop` (silent), `corrupt` (a bit flips after the CRC), `freeze` (the sender hangs
+  and repeats its alive counter), and an `implausible` ECU speed of 400 km/h.
+* **Reaction time** is measured on the bus: from the first frame sent after the action to the first
+  CLUSTER frame that shows the result. Limits come from the rules plus the core's 10 ms tick and
+  50 ms output period (the reasoning is next to `STANDARD`).
+* **The report** `docs/m14_bench.md` (+ `.json`): one line per check, PASS or FAIL.
+
+| Measured (seed 1, WSL) | Limit | Result |
+|---|---|---|
+| switch to lamp (dipped beam, indicator, hazard, CHECK ENGINE) | 120 ms | 48-49 ms |
+| ECU drop / corrupt / implausible to ECU DATA fault and `--` | 200 ms | 99 ms |
+| ECU freeze to fault | 200 ms | 148 ms (one frame later: see below) |
+| ECU back to values | 150 ms | 48-99 ms |
+| 40 m GNSS jump to amber POSITIONING; estimate error during the jump | 1.5 s; 2 m | 0.15 s; 0.22 m |
+| IMU lost to red POSITIONING; back to OK after re-alignment | 0.4 s; 3 s | 0.15 s; 1.15 s |
+| speed needle vs vehicle | 1.0 km/h | 0.09 km/h |
+| implausible speed on the needle; hazard flicker from bounce | 0 frames | 0 frames |
+
+What the bench found: a frozen alive counter is detected **one frame later** than a corrupt one.
+The first frame after the sender hangs still carries a new counter; only the second repeats it
+(`test_a_frozen_counter_is_seen_as_repeated_from_the_second_frame`).
+
+A bench that cannot fail proves nothing, so `test_bench_reports_fail_when_the_target_is_missing`
+runs it with nothing on the bus and requires FAIL.
+
+```bash
+# WSL
+cmake -S target -B target/build -DSANITIZE=ON && cmake --build target/build
+./target/build/unit_tests                                          # 68/68 tests passed
+python3 -m pytest -q tests/test_bench.py                           # 25 passed (no C needed)
+python3 -m pytest -q tests/test_system.py                          # 12 passed, ~1.5 min
+
+# one window: the bench starts nav and cluster_core itself
+PYTHONPATH=src python3 -m fusionlab.bench run --spawn --plot       # 26 of 26 checks passed
+
+# or four windows, to watch the display while the bench drives:
+./target/build/nav                                                 # 1
+./target/build/cluster_core                                        # 2
+./target/build/display_term                                        # 3
+PYTHONPATH=src python3 -m fusionlab.bench run                      # 4
+```
+
+![the bench drive](docs/m14_bench.png)

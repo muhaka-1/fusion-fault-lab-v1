@@ -1,0 +1,191 @@
+{
+  "script": "standard",
+  "seed": 1,
+  "bounce_ms": 15.0,
+  "passed": 26,
+  "total": 26,
+  "checks": [
+    {
+      "name": "dip on -> dip_lit",
+      "rule": "R1, R5",
+      "limit": "<= 120 ms",
+      "measured": "70 ms",
+      "passed": true
+    },
+    {
+      "name": "stalk left -> left_lit",
+      "rule": "R1, R4",
+      "limit": "<= 120 ms",
+      "measured": "70 ms",
+      "passed": true
+    },
+    {
+      "name": "hazard -> hazard_on",
+      "rule": "R1, R2",
+      "limit": "<= 120 ms",
+      "measured": "71 ms",
+      "passed": true
+    },
+    {
+      "name": "hazard -> hazard_off",
+      "rule": "R2",
+      "limit": "<= 120 ms",
+      "measured": "70 ms",
+      "passed": true
+    },
+    {
+      "name": "mil on -> check_engine",
+      "rule": "R9",
+      "limit": "<= 120 ms",
+      "measured": "21 ms",
+      "passed": true
+    },
+    {
+      "name": "mil off -> check_engine_off",
+      "rule": "R9",
+      "limit": "<= 120 ms",
+      "measured": "20 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu drop -> ecu_fault_dashes",
+      "rule": "R7, R13",
+      "limit": "<= 200 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu ok -> ecu_values_back",
+      "rule": "R8",
+      "limit": "<= 150 ms",
+      "measured": "70 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu corrupt -> ecu_fault_dashes",
+      "rule": "R6, R7",
+      "limit": "<= 200 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu ok -> ecu_values_back",
+      "rule": "R8",
+      "limit": "<= 150 ms",
+      "measured": "120 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu freeze -> ecu_fault_dashes",
+      "rule": "R6, R7",
+      "limit": "<= 200 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu ok -> ecu_values_back",
+      "rule": "R8",
+      "limit": "<= 150 ms",
+      "measured": "70 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu implausible -> ecu_fault_dashes",
+      "rule": "R6",
+      "limit": "<= 200 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "ecu ok -> ecu_values_back",
+      "rule": "R8",
+      "limit": "<= 150 ms",
+      "measured": "71 ms",
+      "passed": true
+    },
+    {
+      "name": "mark GNSS jumps 40 m -> pos_amber",
+      "rule": "R12 (nav DEGRADED)",
+      "limit": "<= 1500 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "mark GNSS jump ends -> pos_ok",
+      "rule": "R12",
+      "limit": "<= 3000 ms",
+      "measured": "2121 ms",
+      "passed": true
+    },
+    {
+      "name": "inputs drop -> input_fault",
+      "rule": "R10",
+      "limit": "<= 200 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "inputs ok -> inputs_back",
+      "rule": "R1, R10",
+      "limit": "<= 150 ms",
+      "measured": "70 ms",
+      "passed": true
+    },
+    {
+      "name": "imu drop -> pos_red",
+      "rule": "R12 (nav UNAVAILABLE)",
+      "limit": "<= 400 ms",
+      "measured": "121 ms",
+      "passed": true
+    },
+    {
+      "name": "imu ok -> pos_ok",
+      "rule": "nav aligns again (M13)",
+      "limit": "<= 3000 ms",
+      "measured": "1121 ms",
+      "passed": true
+    },
+    {
+      "name": "one press of a bouncing button toggles the hazards once",
+      "rule": "R1, R2",
+      "limit": "0 bad frames",
+      "measured": "0 of 72",
+      "passed": true
+    },
+    {
+      "name": "an implausible speed never reaches the needle",
+      "rule": "R6, R13",
+      "limit": "0 bad frames",
+      "measured": "0 of 1599",
+      "passed": true
+    },
+    {
+      "name": "speed needle follows the vehicle",
+      "rule": "R6, R13",
+      "limit": "<= 1.0 km/h",
+      "measured": "max 0.09 km/h on 1344 frames",
+      "passed": true
+    },
+    {
+      "name": "nav aligns from GNSS",
+      "rule": "M13",
+      "limit": "<= 3.0 s",
+      "measured": "1.3 s",
+      "passed": true
+    },
+    {
+      "name": "nav position error (no faults)",
+      "rule": "M2-M6",
+      "limit": "RMSE <= 1.0 m",
+      "measured": "RMSE 0.56 m on 266 poses",
+      "passed": true
+    },
+    {
+      "name": "40 m GNSS jump does not pull the estimate",
+      "rule": "M5",
+      "limit": "max <= 2.0 m",
+      "measured": "max 0.22 m",
+      "passed": true
+    }
+  ]
+}

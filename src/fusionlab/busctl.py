@@ -4,9 +4,9 @@
                                            process; type commands; see what the cluster shows
     python3 -m fusionlab.busctl monitor    every message on the bus: rate, E2E result, content
 
-Run it on the same machine (or the same WSL) as cluster_core and display_term. The full bench
-with a vehicle simulator and sensor faults comes in M14; this one sends fixed values that you
-change by hand.
+Run it on the same machine (or the same WSL) as cluster_core and display_term. This one sends
+fixed values that you change by hand; the full bench with the vehicle, sensors, faults and
+measurements is `python3 -m fusionlab.bench` (M14).
 """
 from __future__ import annotations
 
@@ -182,7 +182,8 @@ def run_bench(no_nav: bool = False) -> int:
         while True:
             try:
                 words = input("> ").split()
-            except EOFError:
+            except (EOFError, KeyboardInterrupt):    # Ctrl+D / Ctrl+C: leave quietly
+                print()
                 break
             if not words:
                 continue

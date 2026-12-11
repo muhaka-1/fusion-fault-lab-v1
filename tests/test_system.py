@@ -218,3 +218,28 @@ def test_imu_loss_makes_nav_unavailable(stack):
     after = [st for step, _, _, st, _, _ in p.log if p.data.t[step] > 9.0]
     assert "ALIGNING" in after                                 # 100 lost frames: time unknown, align again
     assert after[-1] == "NOMINAL"                              # and back to normal
+
+
+# ---- M14: the bench drives the whole target ---------------------------------------------------
+def test_bench_standard_drive_passes():
+    """The full 40 s drive: switches with bounce, ECU drop / corrupt / freeze / implausible, input
+    board loss, a 40 m GNSS jump and an IMU loss, against the real nav and cluster_core."""
+    from fusionlab.bench import STANDARD, run_bench
+    if not all((BUILD / n).exists() for n in ("nav", "cluster_core")) or not _runnable(BUILD / "nav"):
+        pytest.skip("nav / cluster_core not built for this OS (build the C target in WSL / Linux)")
+    if not _multicast_ok():
+        pytest.skip("UDP multicast on loopback not available here")
+    checks, rec, _ = run_bench(STANDARD, seed=1, spawn=True, port=48000 + random.randrange(2000))
+    failed = [f"{c.name}: {c.measured} (limit {c.limit})" for c in checks if not c.passed]
+    assert not failed, failed
+    assert len(checks) == 26 and len(rec.cluster) > 1000
+
+
+def test_bench_reports_fail_when_the_target_is_missing():
+    """Nothing on the bus answers: the bench must say FAIL, not PASS."""
+    from fusionlab.bench import Script, Step, run_bench
+    if not _multicast_ok():
+        pytest.skip("UDP multicast on loopback not available here")
+    sc = Script("no target", 1.5, (Step(0.5, "dip on", "dip_lit", 120, "R1"),))
+    checks, rec, _ = run_bench(sc, spawn=False, port=50000 + random.randrange(2000))
+    assert rec.cluster == [] and checks[0].measured == "never" and not checks[0].passed
