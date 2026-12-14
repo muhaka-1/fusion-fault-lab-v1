@@ -243,3 +243,40 @@ def test_bench_reports_fail_when_the_target_is_missing():
     sc = Script("no target", 1.5, (Step(0.5, "dip on", "dip_lit", 120, "R1"),))
     checks, rec, _ = run_bench(sc, spawn=False, port=50000 + random.randrange(2000))
     assert rec.cluster == [] and checks[0].measured == "never" and not checks[0].passed
+
+
+# ---- M15: the same drive, started through the backend -----------------------------------------
+def test_backend_runs_the_bench_and_stores_the_result(tmp_path):
+    """POST /api/runs/bench -> the bench drives the real nav and cluster_core -> 26 checks in SQLite,
+    and the bus tap saw the target's frames meanwhile."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from fusionlab.backend import create_app
+    from fusionlab.store import Store
+    if not all((BUILD / n).exists() for n in ("nav", "cluster_core")) or not _runnable(BUILD / "nav"):
+        pytest.skip("nav / cluster_core not built for this OS (build the C target in WSL / Linux)")
+    if not _multicast_ok():
+        pytest.skip("UDP multicast on loopback not available here")
+    db = tmp_path / "history.db"
+    with TestClient(create_app(str(db), tap=True, bus_port=46000 + random.randrange(1000))) as c:
+        run_id = c.post("/api/runs/bench", json={"seed": 1}).json()["id"]
+        time.sleep(5)
+        seen = c.get("/api/bus").json()["messages"]
+        while (run := c.get(f"/api/runs/{run_id}").json())["status"] == "running":
+            time.sleep(1)
+    assert run["status"] == "done", run["error"]
+    assert (run["passed"], run["total"]) == (26, 26), [x for x in run["checks"] if not x["passed"]]
+    assert {"NAV_STATE", "CLUSTER_A", "CLUSTER_B"} <= set(seen)
+    assert Store(db).get_run(run_id)["passed"] == 26                     # it is on disk, not only in memory
+
+
+def test_stop_all_leaves_no_target_process_behind():
+    """A drive cut off when the backend stops must not leave nav / cluster_core on the bus (found in M15)."""
+    from fusionlab import bench
+    if not all((BUILD / n).exists() for n in ("nav", "cluster_core")) or not _runnable(BUILD / "nav"):
+        pytest.skip("nav / cluster_core not built for this OS (build the C target in WSL / Linux)")
+    procs = bench.start_target(port=45000 + random.randrange(1000))
+    assert all(p.poll() is None for p in procs.values()) and len(bench._LIVE) >= 2
+    bench.stop_all()
+    assert all(p.poll() is not None for p in procs.values()) and not bench._LIVE

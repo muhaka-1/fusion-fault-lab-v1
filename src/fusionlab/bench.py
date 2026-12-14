@@ -545,6 +545,15 @@ def plot(path: pathlib.Path, script: Script, rec: Record, data) -> None:
 
 
 # ---- starting the target ----------------------------------------------------------------------
+_LIVE: set = set()        # every process this module started and has not stopped yet
+
+
+def stop_all() -> None:
+    """Stop every target process still running (the backend calls this when it shuts down, so a
+    drive cut off halfway does not leave a second nav or cluster_core on the bus)."""
+    stop_target({str(i): p for i, p in enumerate(list(_LIVE))})
+
+
 def start_target(port: int | None = None, display: bool = False) -> dict:
     """Start nav and cluster_core (and display_term) on the bus. Returns the processes."""
     env = dict(os.environ)
@@ -560,6 +569,7 @@ def start_target(port: int | None = None, display: bool = False) -> dict:
                                     "(cmake -S target -B target/build && cmake --build target/build)")
         procs[n] = subprocess.Popen([str(exe)] + (["--plain"] if n == "display_term" else []), env=env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _LIVE.add(procs[n])
     time.sleep(0.3)                                  # let them join the bus
     return procs
 
@@ -573,6 +583,7 @@ def stop_target(procs: dict) -> None:
             p.wait(timeout=2)
         except subprocess.TimeoutExpired:
             p.kill()
+        _LIVE.discard(p)
 
 
 def run_bench(script: Script = STANDARD, seed: int = 1, bounce_ms: float = 15.0, spawn: bool = False,

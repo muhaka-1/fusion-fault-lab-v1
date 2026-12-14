@@ -21,7 +21,9 @@ module at a time; each module ends in tests that pass.
 | M12 · EKF in C, parity with Python | done |
 | M13 · Nav node on the bus | done |
 | M14 · Bench | done |
-| M15 | next |
+| M15 · Backend and benchctl | done |
+| M16 · Dashboard | next |
+| M17 · QNX on the Pi, release | |
 
 ## M1 · Simulator
 
@@ -496,3 +498,61 @@ PYTHONPATH=src python3 -m fusionlab.bench run                      # 4
 ```
 
 ![the bench drive](docs/m14_bench.png)
+
+## M15 · Backend: an API, a history and a command line
+
+Until now every run lived in a terminal: you read the result, and it was gone. M15 puts a small web
+API (FastAPI) in front of what exists, keeps every run in SQLite, and gives it a command line,
+`benchctl`. M16 puts a dashboard on the same API.
+
+```
+ benchctl / browser / (M16 dashboard)
+        │  HTTP, JSON
+        ▼
+ backend (FastAPI) ── POST a run ──▶ job thread ──▶ run.py (Python filter)  or  bench.py ──▶ C target
+        │                                   └── result ──▶ SQLite: runs + checks (data/fusionlab.db)
+        └── bus tap (read-only) ◀── every frame on the bus, E2E-checked and decoded
+```
+
+* **Runs are jobs.** `POST /api/runs/scenario` or `/api/runs/bench` answers at once with an id
+  (HTTP 202); the work runs in a thread; the client polls `GET /api/runs/{id}` until `done` or
+  `failed`. A crash in a run is stored as `failed` with its error, and the server goes on.
+* **One bench at a time** (HTTP 409 for a second one): two benches on one bus would mix their frames.
+* **The history** survives restarts. A run cut off by a restart is marked `failed`, not left `running`.
+* **The bus tap** listens to everything and keeps the last frame of every message plus counts per E2E
+  result. During a bench drive it counts exactly what the bench did to the ECU: 50 `BAD_CRC`
+  (1 s corrupt at 50 Hz), 50 `REPEATED` (1 s frozen) and one `WRONG_SEQUENCE`.
+* **Same numbers everywhere:** a scenario through the API gives the same RMSE as `python -m
+  fusionlab.run` (`test_the_api_gives_the_same_numbers_as_the_command_line`).
+* **Found while building it:** stopping the backend in the middle of a bench drive left the drive's
+  `nav` and `cluster_core` running, so the next drive had two cores on the bus. The bench now keeps a
+  list of what it started, and the backend stops them on shutdown
+  (`test_stop_all_leaves_no_target_process_behind`).
+* The backend decides nothing about the car. It starts the same code as the command line and stores
+  what comes back.
+
+| Endpoint | What |
+|---|---|
+| `GET /api/health` | version, database, C target built, bus tap on |
+| `GET /api/scenarios` | the M4 scenarios and the M6 fault-handling modes |
+| `POST /api/runs/scenario` `{"scenario","mode","seed"}` | Python filter on a scenario (~1 s) |
+| `POST /api/runs/bench` `{"seed","bounce_ms","spawn"}` | the M14 drive against the C target (~41 s) |
+| `GET /api/runs?kind=&limit=` · `GET /api/runs/{id}` · `DELETE /api/runs/{id}` | history |
+| `GET /api/bus` | the bus right now |
+
+The interactive API docs are at http://127.0.0.1:8000/docs while the backend runs.
+
+```bash
+pip install -e ".[dev]"                                  # adds fastapi, uvicorn, httpx
+python -m pytest -q tests/test_store.py tests/test_backend.py tests/test_benchctl.py   # 23 passed
+
+# window 1: the backend (WSL, so the bench can reach the C target)
+python3 -m fusionlab.backend
+# window 2
+python3 -m fusionlab.benchctl health
+python3 -m fusionlab.benchctl scenario gnss_jump --mode gating
+python3 -m fusionlab.benchctl bench                     # ~41 s, then 26 checks
+python3 -m fusionlab.benchctl runs
+python3 -m fusionlab.benchctl show 2
+python3 -m fusionlab.benchctl bus --watch               # while a bench drive runs
+```
