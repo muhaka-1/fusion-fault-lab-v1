@@ -1,0 +1,54 @@
+M8 · CAN messages in C and Python
+
+My plan (write before reading can_msg.c):
+
+Define all 11 messages once, encode/decode them in C and Python, and lock the format with golden test vectors that both sides must match.
+
+What I learned:
+
+A bug can be invisible inside one language and only show up at the border: C can agree with itself and still disagree with Python.
+Never let a value wrap: saturate, so a wrong value is obviously wrong.
+
+Explain it (answer out loud, then write one line each):
+
+Why send scaled integers (speed in 0.01 m/s as u16) instead of floats? What does the scale cost you? Integers are exact and identical in C and Python, fixed size, no NaN or float formats, and they fit 8 bytes. The cost is resolution (0.01 m/s) and range (0–655.34 m/s).
+What is the resolution and the range of IMU yaw rate (int24, 1e-6 rad/s)? Is that enough for a car?
+ Resolution 1e-6 rad/s, range ±8.39 rad/s (~480°/s). A car stays below ~2 rad/s and the gyro noise is 0.003 rad/s, so yes, with lots of margin.
+
+Why saturate out-of-range values instead of letting them wrap? What would a wrapped wheel speed do to the EKF? 
+700 m/s would wrap to 70000 − 65536 = 4464, so 44.6 m/s: a believable wrong speed that the EKF trusts (σ 0.1 m/s) and is pulled by. Saturated it becomes 655.34, obviously wrong.
+
+Why is "little endian" written in the spec? What breaks if one side uses big endian? 
+Both sides must read the bytes in the same order. Otherwise 13.37 m/s comes back as 145.97 m/s (I tested it).
+
+How does get_i24 turn 3 bytes back into a negative number?
+ It builds a 24-bit unsigned number, and if bit 23 is set it fills the top byte with ones (sign extension), so it becomes a negative int32.
+
+Why does 0xFFFF mean "no valid value" in CLUSTER_A, and why is the largest real speed 65534? 
+"No value" travels in the same field as a reserved number, and real values are saturated at 65534 so they can never be mistaken for it.
+Why does the GNSS message have a "fix valid" flag instead of sending x = 0, y = 0? 
+(0, 0) is a real place. Without the flag a missing fix would be a fix at the origin and would pull the filter there.
+
+Why must Python use _lround and not round()? 
+Give a value where they differ. Python rounds halves to even, C lround rounds away from zero: 2.5 → 2 vs 3. In the contract: wheel 12.345 m/s × 100 = 1234.5 → 1234 vs 1235.
+
+Why is tests/can_vectors.txt committed, instead of running C from the Python test every time? 
+The Python tests run without a C compiler (Windows, the CI tests job), the file is the contract itself, and any change to it is visible in a git diff.
+The flags go in the high nibble of byte 1. Why there, and what else lives in byte 1? 
+The low nibble is the 4-bit alive counter (byte 0 is the CRC). Packing 4 flag bits next to it keeps the E2E header plus flags in 2 bytes and leaves 6 for data.
+
+Experiments (predict first, then run):
+
+python -m fusionlab.canbus 0x110 a70ed30400000000: what speed is it? Change one data byte (keep the CRC): what does the E2E check say now? → WHEEL, 12.35 m/s, CRC fine (INITIAL: the first frame seen). Byte 3 changed 04 → 05: BAD_CRC (the value it would have shown, 14.91, is not used).
+In canbus.py, replace _lround with Python's round in _sat. Which contract test fails, and for which message? Undo afterwards. → test_encoders_match_c fails on WHEEL 12.345 m/s (1234.5 → 1234 instead of 1235).
+In can_msg.c, swap the two bytes in put_u16 (big endian). Rebuild: which C tests still pass, and why? Then run can_vectors | diff - tests/can_vectors.txt. Undo afterwards. → Only put_u16 swapped: 36/49 pass. The E2E and logic tests pass; the 13 round-trip tests fail, because get_u16 still reads little endian. Swapping get_u16 too: all 49 pass, because C agrees with itself, and only can_vectors | diff shows the change (7 messages differ). The contract with Python is what catches it.
+Encode a wheel speed of 700 m/s and of -3 m/s (Python or C). What comes out, and why? → 700 m/s → 655.34 (saturated), −3 m/s → 0.0 (saturated). Never wrapped.
+Encode heading -10° in NAV_STATE. What does the decoder give back? → 350.00° (wrapped into 0–360 before encoding).
+
+Done-checklist
+
+[x] unit_tests says 20/20 in WSL (verified 2026-12-18: 20/20 (136 checks))
+[x] can_vectors | diff - tests/can_vectors.txt prints nothing (verified 2026-12-18: diff empty)
+[x] python -m pytest -q passes in Git Bash (the C-output test may be skipped there) (verified 2026-12-18: 74 passed (Linux, C-output test included))
+[x ] CI is green, including the new reference-frame step
+[x] Committed and tagged m08-can-messages (verified 2026-12-18: tag → 6db7da8)
