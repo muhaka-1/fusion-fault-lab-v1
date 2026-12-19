@@ -22,8 +22,8 @@ module at a time; each module ends in tests that pass.
 | M13 · Nav node on the bus | done |
 | M14 · Bench | done |
 | M15 · Backend and benchctl | done |
-| M16 · Dashboard | next |
-| M17 · QNX on the Pi, release | |
+| M16 · Dashboard | done |
+| M17 · QNX on the Pi, release | next |
 
 ## M1 · Simulator
 
@@ -556,3 +556,55 @@ python3 -m fusionlab.benchctl runs
 python3 -m fusionlab.benchctl show 2
 python3 -m fusionlab.benchctl bus --watch               # while a bench drive runs
 ```
+
+## M16 · Dashboard
+
+M15 gave every run an API and a history; M16 puts a web page on it. The backend serves the page
+itself at http://127.0.0.1:8000/, so there is nothing new to start.
+
+```
+ browser ── GET / ──▶ backend ──▶ src/fusionlab/web/index.html, app.js, style.css (static files)
+    │
+    └── fetch /api/... ── the same endpoints benchctl uses (M15), plus /api/bench and /api/benchmark
+```
+
+| Tab | What it shows | API |
+|---|---|---|
+| **Bench** | start the M14 drive against the C target, a progress bar, the cluster as it is right now, then the 26 checks | `POST /api/runs/bench`, `GET /api/bench`, `GET /api/bus` |
+| **Live** | the cluster (from CLUSTER_A/B), nav status and diagnostics, the position trail, every message on the bus with its E2E result and bad-frame counts | `GET /api/bus` twice a second |
+| **Scenario lab** | the Python filter on one scenario, in one or all three fault-handling modes: error, the 2σ the filter claims, the fault window and the monitor's status per mode | `POST /api/runs/scenario` |
+| **History** | every run; open one, delete one, or tick two or three scenario runs to draw them together | `GET`/`DELETE /api/runs/...` |
+| **Benchmark** | the M6 table (`docs/results.json`) per metric, best mode per scenario marked | `GET /api/benchmark` |
+
+* **The page decides nothing.** It draws what the API returns; anything it shows can also be had
+  with `benchctl`. The cluster panel is drawn only from CLUSTER frames, like `display_term`, and a
+  frame older than 0.5 s is greyed out with "no frame for … s".
+* **No build step, no internet.** Plain HTML, CSS and JavaScript, no framework and no CDN, so it
+  works on a bench PC with no network (`test_the_page_needs_nothing_from_the_internet`).
+* **The page and the API are tested as a contract:** every `/api/...` path in `app.js` must be a
+  real route, every element the script looks up must be in the HTML, and a scenario run must carry
+  every field the chart reads (`tests/test_dashboard.py`, 12 tests). CI also runs `node --check` on
+  the script.
+* **A reload does not lose a running drive:** `GET /api/bench` tells the page which run is going
+  and how far it has got.
+* **Colors carry meaning, never alone.** Off / gating / gating+recovery always have the same three
+  colors (blue, orange, aqua; checked for colour-blind separation), statuses are green / amber / red
+  with their name next to them, and every line is labelled at its end.
+* **Found while building it:** in the History view the y-axis was scaled to the 2σ band, and after a
+  lock-out recovery the filter claims σ ≈ 900 m for a moment (P inflated ×25, M6), which flattened the
+  error line to nothing. The axis now follows the error and the band is clipped. The same chart then
+  shows the real M6 weakness on `gnss_drift`: after the recovery the claimed σ shrinks back to a few
+  metres while the error is still 30 m.
+
+```bash
+pip install -e ".[dev]"
+python -m pytest -q tests/test_dashboard.py                  # 12 passed
+
+# WSL, so the Bench tab can reach the C target
+python3 -m fusionlab.backend                                 # open http://127.0.0.1:8000/
+```
+
+![the scenario lab: gnss_drift in all three modes](docs/m16_dashboard.png)
+
+![the Bench tab after a drive](docs/m16_bench_tab.png)
+

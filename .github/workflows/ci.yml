@@ -1,5 +1,5 @@
 # Continuous integration for fusion-fault-lab-v1.
-#   tests:      every push and pull request, Linux + Windows, Python 3.11 + 3.12
+#   tests:      every push and pull request, Linux + Windows, Python 3.11 + 3.12 (M16: also the dashboard's JS)
 #   c-target:   the C code (from M7): gcc with sanitizers, clang, and MSYS2 gcc on Windows;
 #               on Linux also the system tests (M11, M13: nav in the loop, M14: the bench, M15: the bench through the backend) and the parity (M12)
 #   benchmark:  after the tests pass on main, or by hand (Actions tab -> CI -> Run workflow);
@@ -51,6 +51,10 @@ jobs:
           python -m fusionlab.run --scenario gyro_bias_step --no-recovery
           python -m fusionlab.bench list
           python -m fusionlab.benchctl --help
+          python -m fusionlab.backend --help
+      - name: Dashboard JavaScript parses (M16)
+        if: runner.os == 'Linux'
+        run: node --check src/fusionlab/web/app.js
 
   c-target:
     name: C target (${{ matrix.name }})

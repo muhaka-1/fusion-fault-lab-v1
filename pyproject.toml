@@ -16,6 +16,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+fusionlab = ["web/*"]          # the M16 dashboard: index.html, app.js, style.css
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

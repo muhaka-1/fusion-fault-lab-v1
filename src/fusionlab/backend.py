@@ -1,7 +1,10 @@
 """M15: the backend. A small web API in front of everything built so far.
+M16: the dashboard. The same server serves a web page that uses only this API.
 
     python -m fusionlab.backend                      # http://127.0.0.1:8000, history in data/fusionlab.db
     python -m fusionlab.backend --no-tap             # without listening to the bus
+
+    GET    /                           the dashboard (M16): Bench, Live, Scenario lab, History, Benchmark
 
     GET    /api/health                 version, database, is the C target built, is the bus tap on
     GET    /api/scenarios              the M4 scenarios and the M6 fault-handling modes
@@ -11,17 +14,23 @@
     GET    /api/runs/{id}              one run: parameters, summary, checks, time series
     DELETE /api/runs/{id}              forget a finished run
     GET    /api/bus                    the last frame of every message on the bus, decoded and E2E-checked
+    GET    /api/bench                  is a bench drive running right now, and how far has it got (M16)
+    GET    /api/benchmark              the M6 benchmark table (docs/results.json) as rows (M16)
 
 Runs are jobs: the POST answers at once with an id, the work goes on in a background thread, and
 the client polls GET /api/runs/{id} until the status is 'done' or 'failed'. Only one bench drive
 at a time, because two benches on one bus would fight over the same frames.
 
 The backend decides nothing about the car. It starts the same code the command line starts
-(run.py, bench.py) and stores what comes back. M16 puts a dashboard on top of this API.
+(run.py, bench.py) and stores what comes back. The dashboard decides nothing either: it is a
+static page (web/) that calls the API above, so everything it shows can also be had with benchctl.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import pathlib
+import re
 import threading
 import time
 import traceback
@@ -30,6 +39,8 @@ from dataclasses import asdict
 from typing import Callable
 
 from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import canbus as cb
@@ -39,8 +50,25 @@ from .faults import SCENARIOS
 from .run import metrics, run_scenario
 from .store import Store, clean
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 SERIES_EVERY = 20          # keep every 20th filter step (5 Hz) in the stored time series
+WEB = pathlib.Path(__file__).parent / "web"                       # the dashboard: html, css, js
+RESULTS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "results.json"   # written by M6
+
+
+def load_benchmark(path: pathlib.Path) -> dict:
+    """The M6 benchmark table as rows: {"scenario", "mode", metric: value, ...}, in file order."""
+    if not path.exists():
+        return {"available": False, "seeds": None, "rows": [],
+                "hint": "run python -m fusionlab.benchmark to write docs/results.json"}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = []
+    for key, m in data.items():
+        scenario, _, mode = key.partition("|")
+        rows.append({"scenario": scenario, "mode": mode, **m})
+    md = path.with_suffix(".md")
+    found = re.search(r"Mean over (\d+) seeds", md.read_text(encoding="utf-8")) if md.exists() else None
+    return {"available": True, "seeds": int(found.group(1)) if found else None, "rows": clean(rows)}
 
 
 # ---- request bodies ---------------------------------------------------------------------------
@@ -148,8 +176,11 @@ Runner = Callable[[dict], tuple]
 
 
 def create_app(db: str = "data/fusionlab.db", tap: bool = True, bus_port: int | None = None,
-               runners: dict[str, Runner] | None = None) -> FastAPI:
-    """Build the API. `runners` replaces the real jobs (tests use fast fakes)."""
+               runners: dict[str, Runner] | None = None,
+               results: pathlib.Path | str | None = None) -> FastAPI:
+    """Build the API. `runners` replaces the real jobs (tests use fast fakes); `results` points at
+    another benchmark file (tests)."""
+    results = pathlib.Path(results) if results else RESULTS
     store = Store(db)
     store.mark_stale()
     jobs = runners or {"scenario": scenario_job, "bench": lambda p: bench_job(p, bus_port)}
@@ -237,6 +268,27 @@ def create_app(db: str = "data/fusionlab.db", tap: bool = True, bus_port: int | 
     def bus_state():
         return bus.snapshot()
 
+    @app.get("/api/bench")
+    def bench_state():
+        """The dashboard asks this after a reload, so it can pick up a drive that is already going."""
+        ids = store.running("bench")
+        if not ids:
+            return {"running": False, "id": None, "elapsed_s": None, "duration_s": STANDARD.duration}
+        r = store.get_run(ids[-1])
+        return {"running": True, "id": r["id"], "elapsed_s": round(time.time() - r["created"], 1),
+                "duration_s": STANDARD.duration}
+
+    @app.get("/api/benchmark")
+    def benchmark_table():
+        return load_benchmark(results)
+
+    # ---- the dashboard (M16): static files, no build step, no internet needed -------------------
+    app.mount("/static", StaticFiles(directory=WEB), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard():
+        return FileResponse(WEB / "index.html")
+
     return app
 
 
@@ -249,7 +301,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-tap", action="store_true", help="do not listen to the bus")
     a = ap.parse_args(argv)
     import uvicorn
-    print(f"fusion-fault-lab backend {VERSION}: http://{a.host}:{a.port}/docs  (history: {a.db})")
+    print(f"fusion-fault-lab backend {VERSION}: dashboard http://{a.host}:{a.port}/  "
+          f"API docs http://{a.host}:{a.port}/docs  (history: {a.db})")
     uvicorn.run(create_app(a.db, tap=not a.no_tap, bus_port=a.bus_port), host=a.host, port=a.port, log_level="warning")
     return 0
 

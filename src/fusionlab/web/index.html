@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fusion-fault-lab dashboard</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<!-- M16: the dashboard. Plain HTML, CSS and JavaScript, no build step and nothing from the internet,
+     so it also works on a bench PC with no network. It only calls the backend's /api/... endpoints. -->
+<body>
+<header>
+  <div class="brand">fusion-fault-lab <span id="version" class="muted"></span></div>
+  <nav id="tabs" role="tablist">
+    <button role="tab" data-tab="bench" aria-selected="true">Bench</button>
+    <button role="tab" data-tab="live">Live</button>
+    <button role="tab" data-tab="lab">Scenario lab</button>
+    <button role="tab" data-tab="history">History</button>
+    <button role="tab" data-tab="benchmark">Benchmark</button>
+  </nav>
+  <div id="health" class="health"></div>
+</header>
+
+<main>
+  <!-- Bench: drive the M14 bench against the C target through POST /api/runs/bench -->
+  <section id="tab-bench" class="tab">
+    <div class="grid2">
+      <div class="card">
+        <h2>Bench drive against the C target</h2>
+        <p class="muted">The standard 40 s drive from M14: controls, ECU faults, a 40 m GNSS jump, input and IMU loss. 26 checks.</p>
+        <form id="bench-form" class="row">
+          <label>Seed <input name="seed" type="number" value="1" min="0" max="1000000"></label>
+          <label>Bounce [ms] <input name="bounce_ms" type="number" value="15" min="0" max="100" step="1"></label>
+          <label class="check"><input name="spawn" type="checkbox" checked> start nav + cluster_core</label>
+          <button type="submit" class="primary">Start drive</button>
+        </form>
+        <div id="bench-progress" class="progress" hidden>
+          <div class="bar"><div class="fill"></div></div>
+          <div class="muted small" id="bench-progress-text"></div>
+        </div>
+        <div id="bench-msg" class="msg" role="status"></div>
+      </div>
+      <div class="card">
+        <h2>Cluster now <span class="muted small">(what display_term draws)</span></h2>
+        <div id="bench-cluster"></div>
+      </div>
+    </div>
+    <div class="card" id="bench-result" hidden></div>
+  </section>
+
+  <!-- Live: the bus right now, from GET /api/bus -->
+  <section id="tab-live" class="tab" hidden>
+    <div class="grid2">
+      <div class="card"><h2>Cluster</h2><div id="live-cluster"></div></div>
+      <div class="card"><h2>Navigation</h2><div id="live-nav"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Position from NAV_POSE <span class="muted small">(last 60 s)</span></h2>
+        <div id="live-trail" class="chart"></div>
+      </div>
+      <div class="card">
+        <h2>Messages on the bus</h2>
+        <div id="live-bus"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scenario lab: the Python filter, POST /api/runs/scenario -->
+  <section id="tab-lab" class="tab" hidden>
+    <div class="card">
+      <h2>Scenario lab: the Python filter (M4–M6)</h2>
+      <form id="lab-form" class="row">
+        <label>Scenario <select name="scenario"></select></label>
+        <label>Fault handling <select name="mode"></select></label>
+        <label>Seed <input name="seed" type="number" value="1" min="0" max="1000000"></label>
+        <label class="check"><input name="all" type="checkbox" checked> run all three modes</label>
+        <button type="submit" class="primary">Run</button>
+      </form>
+      <div id="lab-faults" class="muted small"></div>
+      <div id="lab-msg" class="msg" role="status"></div>
+    </div>
+    <div class="card" id="lab-result" hidden>
+      <div id="lab-chart" class="chart"></div>
+      <div id="lab-metrics"></div>
+    </div>
+  </section>
+
+  <!-- History: GET /api/runs, GET /api/runs/{id}, DELETE /api/runs/{id} -->
+  <section id="tab-history" class="tab" hidden>
+    <div class="card">
+      <div class="row spread">
+        <h2>Run history</h2>
+        <div class="row">
+          <label>Kind <select id="hist-kind"><option value="">all</option><option>scenario</option><option>bench</option></select></label>
+          <button id="hist-compare" disabled>Compare selected</button>
+          <button id="hist-refresh">Refresh</button>
+        </div>
+      </div>
+      <p class="muted small">Tick up to three scenario runs to draw them in one chart.</p>
+      <div id="hist-table"></div>
+    </div>
+    <div class="card" id="hist-detail" hidden></div>
+  </section>
+
+  <!-- Benchmark: GET /api/benchmark (docs/results.json from M6) -->
+  <section id="tab-benchmark" class="tab" hidden>
+    <div class="card">
+      <div class="row spread">
+        <h2>Benchmark (M6) <span id="bm-seeds" class="muted small"></span></h2>
+        <label>Metric <select id="bm-metric">
+          <option value="during">RMSE during the fault [m]</option>
+          <option value="max_err_m">Max error [m]</option>
+          <option value="rmse_m">RMSE over the whole drive [m]</option>
+          <option value="detect">Detected after [s]</option>
+        </select></label>
+      </div>
+      <p class="muted small">Smaller is better. Each bar is scaled to the largest value in its row; the best mode in a row is marked ★.</p>
+      <div id="bm-table"></div>
+    </div>
+  </section>
+</main>
+
+<div id="tooltip" class="tooltip" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

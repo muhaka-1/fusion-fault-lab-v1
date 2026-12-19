@@ -46,7 +46,7 @@ def client(gate):
 
 def test_health_and_scenarios(client):
     h = client.get("/api/health").json()
-    assert h["version"].startswith("0.15") and h["bus_tap"] is False
+    assert h["version"].startswith("0.16") and h["bus_tap"] is False
     sc = client.get("/api/scenarios").json()
     assert "gnss_jump" in [s["name"] for s in sc["scenarios"]] and sc["modes"] == ["off", "gating", "gating+recovery"]
 
