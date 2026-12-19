@@ -4,7 +4,7 @@ My plan (write before reading the new code):
 
 Check every measurement against a chi-square gate before using it, add a windowed test for slow faults, and report a status.
 
-What I learned / differences from the reference:
+What I learned:
 
 Gating fixes sudden faults completely, but when the filter itself is wrong it rejects the truth.
 A status is only as honest as the filter's own uncertainty: 454 m off with a σ of 3 m still says DEGRADED, not UNAVAILABLE.

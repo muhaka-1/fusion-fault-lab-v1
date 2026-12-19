@@ -4,7 +4,7 @@ My plan (write before reading e2e.c):
 
 Start the C side with strict compiler flags and sanitizers, a tiny test framework, and E2E protection (CRC-8 + alive counter) on every frame.
 
-What I learned / differences from the reference:
+What I learned:
 
 The CRC protects the bits, the counter protects the timeline: a frozen sender sends perfect CRCs.
 Tests where sender and receiver share code can all pass while both are wrong. Only a known-answer test catches that.

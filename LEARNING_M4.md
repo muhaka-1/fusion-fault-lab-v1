@@ -4,7 +4,7 @@ My plan (write before reading faults.py):
 
 Break the recorded sensor data in five realistic ways, keep the truth untouched, and measure the error during and after each fault.
 
-What I learned / differences from the reference:
+What I learned:
 
 Missing data is mostly harmless; wrong data that the filter believes is what hurts.
 The NIS jumps for most faults, so it can be the detector, but a small fault hides inside normal noise.

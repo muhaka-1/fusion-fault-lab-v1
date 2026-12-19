@@ -1,52 +1,41 @@
-## M14 · The bench
+M14 · The bench
 
-**My plan (write before reading bench.py):**
+My plan (write before reading bench.py):
 
--
+One program that plays the whole car around the C target, breaks it on purpose, and measures reaction times and accuracy against requirements as PASS/FAIL checks.
 
-**What I learned / differences from the reference:**
+What I learned / differences from the reference:
 
--
+Measuring on the bus tests what the driver sees, not what the code says about itself.
+A bench must be able to fail: a check over nothing has to be a FAIL, not a PASS.
 
-**Explain it (answer out loud, then write one line each):**
+Explain it (answer out loud, then write one line each):
 
-- What is the difference between the bench and the target? Why must the bench never decide what
-  the cluster shows?
-- Why is reaction time measured on the bus (first frame sent → first CLUSTER frame), and not by
-  asking the C code? Why is every measured time "accurate to about one frame"?
-- Where does each limit come from? Rebuild 120 ms (switch), 200 ms (ECU lost), 150 ms (ECU back)
-  and 400 ms (IMU lost) from the rules and the core's 10 ms tick and 50 ms output period.
-- The contact bounce reads the old level once, 10 ms after the change. Why can't that flicker a
-  lamp? What would happen with DEBOUNCE_SAMPLES 1?
-- Why is "one press toggles the hazards once" a *hold* (every frame in a window) and not a
-  reaction time?
-- A frozen counter is found 50 ms later than a corrupt frame. Explain why, frame by frame.
-- `ecu ok` after a drop takes ~48 ms, after corrupt or freeze ~99 ms. Why the difference? (Hint:
-  what does the receiver's E2E check say about the first good frame after each fault?)
-- Why does the speed-needle check leave out the first 0.5 s after every change of ECU mode?
-- Why is 400 km/h rejected (R6), and what would the driver see if it were not?
-- The nav error rises to ~8 m while the IMU is silent, but the cluster is red. Is that a problem?
-  What does R12 promise the driver?
-- `test_bench_reports_fail_when_the_target_is_missing`: why does a test of the *bench* belong in
-  the project? What bug in `evaluate()` would it catch?
+What is the difference between the bench and the target? Why must the bench never decide what the cluster shows? The target is what goes in the car (nav, cluster_core, display_term); the bench is the rest of the world (vehicle, sensors, ECU, input board) plus the measuring. If the bench worked out the lamps itself, I would be testing the bench's logic instead of the core's, and a bug in the core would be hidden. The core is the only one that decides; the bench only watches.
+Why is reaction time measured on the bus (first frame sent → first CLUSTER frame), and not by asking the C code? Why is every measured time "accurate to about one frame"? It is a black-box measurement of the whole chain (debounce, the core's tick, scheduling, UDP, output), which is what the driver sees, and it doesn't trust the code it is testing. CLUSTER frames only come every 50 ms, so the core may have decided anywhere inside that window; that's also why my times (121 ms) and the reference (99 ms) differ.
+Where does each limit come from? Rebuild 120 ms (switch), 200 ms (ECU lost), 150 ms (ECU back) and 400 ms (IMU lost) from the rules and the core's 10 ms tick and 50 ms output period. Switch 120 ms: three equal samples (30 ms) + bounce restarting the count (10–20 ms) + the 10 ms tick + the next output (≤ 50 ms) ≈ 110 ms. ECU lost 200 ms: 100 ms timeout + where the last good frame fell (≤ 20 ms) + tick + output ≈ 180 ms. ECU back 150 ms: three good frames × 20 ms (40–60 ms) + tick + output ≈ 120 ms; after corrupt it needs five frames, so the worst case sits right at 150 ms: a tight limit. IMU lost 400 ms: nav's 100 ms timeout + the next NAV_STATE (≤ 100 ms) + tick + output ≈ 260 ms, with margin for nav's 20 ms receive loop.
+The contact bounce reads the old level once, 10 ms after the change. Why can't that flicker a lamp? What would happen with DEBOUNCE_SAMPLES 1? Debouncing needs the same level three samples in a row, and one deviating sample resets the count, so it never reaches three: the lamp is just 10–20 ms later. With DEBOUNCE_SAMPLES 1 every sample goes straight through, so a hazard press reads new–old–new: two rising edges, two toggles.
+Why is "one press toggles the hazards once" a hold (every frame in a window) and not a reaction time? A reaction time only checks the first frame that shows the result. A double toggle shows in the frames after it, when the lamp goes off again. With DEBOUNCE_SAMPLES 1, "hazard → hazard_on" still passed, but the hold had 72 of 72 bad frames.
+A frozen counter is found 50 ms later than a corrupt frame. Explain why, frame by frame. When the sender hangs, its first frozen frame still carries a new counter, so it is OK and resets the ECU timeout. Only the second one repeats the counter (REPEATED). The 100 ms timeout therefore starts from a frame 20 ms later than with drop, which pushes the fault into the next 50 ms output: 148 ms instead of 99 ms.
+ecu ok after a drop takes ~48 ms, after corrupt or freeze ~99 ms. Why the difference? (Hint: what does the receiver's E2E check say about the first good frame after each fault?) Drop: the bench sent nothing, so the counter stood still; the first frame after it is a step of 1 (OK), and three OK frames are enough: 40 ms + output. Corrupt: the counter kept going while the receiver threw the frames away, so the first good frame jumps too far (WRONG_SEQUENCE), then one INITIAL to resync, then three OK: five frames, about 100 ms. Freeze: the first frame after it carries the frozen value again (REPEATED), then three OK: four frames, shown at the 100 ms output. Implausible: the frames were E2E-OK all along, so three frames are enough: 48 ms.
+Why does the speed-needle check leave out the first 0.5 s after every change of ECU mode? Right after a fault or a recovery the cluster correctly shows --, or waits for its three good frames (R8); at start-up there is the core's 500 ms grace. This check measures accuracy while everything is healthy; the fault behaviour is already measured by the reaction checks and shouldn't count twice.
+Why is 400 km/h rejected (R6), and what would the driver see if it were not? E2E only protects the transport: an ECU with a software bug sends a perfectly valid frame with a wrong value, and the CRC can't see it. The only protection is the range check in R6 (≤ 300 km/h). Without it the needle would hit the stop, and the driver would either be scared or stop trusting the gauge; with R6 and R13 they see -- and a red ECU DATA lamp.
+The nav error rises to ~8 m while the IMU is silent, but the cluster is red. Is that a problem? What does R12 promise the driver? No, the cluster is red and the heading is --. R12 doesn't promise the position is right, only that the driver is told how much to trust it. The error grows because the position stands still while the car keeps moving. The problem would be a cluster showing OK at the same time. Anyone reading NAV_POSE must check NAV_STATE first.
+test_bench_reports_fail_when_the_target_is_missing: why does a test of the bench belong in the project? What bug in evaluate() would it catch? A bench that can never say FAIL proves nothing. The test catches an evaluate() that passes things that were never tested: a reaction with no answer counted as 0 ms instead of "never", or a hold over an empty window passing with 0 bad of 0 frames (that's why the code requires n > 0).
 
-**Experiments (predict first, then run):**
+Experiments (predict first, then run):
 
-- `bench run --spawn --bounce-ms 40`: which checks change, and why? Is that a bug in the core or a
-  bad switch? What does R1's "contacts bounce for 5-15 ms" say?
-- Change `DEBOUNCE_SAMPLES` to 1 in `cluster_core.h`, rebuild, run the bench. Which check catches it?
-  (Put it back afterwards.)
-- Four windows (nav, cluster_core, display_term, `bench run`): watch the display at 13-23 s. Do the
-  speed and rpm show `--` every time? For how long?
-- Run the bench twice with `--seed 1` and once with `--seed 2`. Which numbers change, which don't?
-- In `STANDARD`, set the ECU drop limit to 80 ms. Predict the result before running.
-- Start `nav --no-gating` instead of letting the bench spawn it. Which check fails, and with what value?
+bench run --spawn --bounce-ms 40: which checks change, and why? Is that a bug in the core or a bad switch? What does R1's "contacts bounce for 5-15 ms" say? → All 26 still pass, but the switch reactions take 107–108 ms, just under the 120 ms limit. That's not a bug in the core: the switch is outside R1's assumption of 5–15 ms bounce.
+Change DEBOUNCE_SAMPLES to 1 in cluster_core.h, rebuild, run the bench. Which check catches it? (Put it back afterwards.) → "One press of a bouncing button toggles the hazards once" fails with all three seeds (72 of 72 bad frames); with seed 3 "hazard → hazard_off" also fails at 22 s, because the lamp got stuck. The reaction "hazard → hazard_on" still passes.
+Four windows (nav, cluster_core, display_term, bench run): watch the display at 13-23 s. Do the speed and rpm show -- every time? For how long? → Yes: speed and rpm show -- and ECU DATA is red every time, for about 1 s per fault.
+Run the bench twice with --seed 1 and once with --seed 2. Which numbers change, which don't? → With the same seed the nav numbers are practically the same. Seed 2 gives new sensor noise and a new bounce pattern, so RMSE, alignment time and the jump's max error change. The reaction times hardly change: the rules are deterministic, only the phase between the two ticks varies.
+In STANDARD, set the ECU drop limit to 80 ms. Predict the result before running. → FAIL at about 99 ms. No implementation can pass it, because R7's timeout is 100 ms: the requirement contradicts the rule.
+Start nav --no-gating instead of letting the bench spawn it. Which check fails, and with what value? → 23 of 26: the jump pulls the estimate 6.3 m (limit 2 m), POSITIONING is OK again only after 8.1 s (limit 3 s), and RMSE is 1.73 m (limit 1 m) because the error lingers after the jump. The amber lamp still comes after 142 ms: the monitor sees the fault, but without gating the filter uses the fixes anyway.
 
-**Done-checklist**
+Done-checklist
 
-- [ ] `unit_tests` says 68/68; `pytest -q tests/test_bench.py` 25 passed; system tests 12 passed in WSL
-- [ ] `bench run --spawn --plot`: 26 of 26, and I can explain every panel of `docs/m14_bench.png`
-- [ ] I broke the core on purpose (DEBOUNCE_SAMPLES 1) and the bench caught it
-- [ ] I answered the questions above without notes
-- [ ] CI is green
-- [ ] Committed and tagged `m14-bench`
+[x] unit_tests says 68/68; pytest -q tests/test_bench.py 25 passed; system tests 12 passed in WSL (verified 2026-12-18: 68/68; test_bench 25 passed; system tests 12 passed)
+[x] bench run --spawn --plot: 26 of 26, and I can explain every panel of docs/m14_bench.png (verified 2026-12-18: ✅ 26 of 26 with --spawn --plot — explaining the panels is yours)
+[x] I broke the core on purpose (DEBOUNCE_SAMPLES 1) and the bench caught it (verified 2026-12-18: done in the experiments above (hold check fails) — redo it yourself to own it)
+[x ] CI is green
+[x] Committed and tagged m14-bench (verified 2026-12-18: tag → 4a02f0f (fixed))

@@ -4,7 +4,7 @@ My plan (write before reading the new code):
 
 When GNSS has been rejected for 10 s in a row, assume the filter is the one that is wrong: inflate its uncertainty so the gate opens again. Then benchmark all modes over 10 seeds.
 
-What I learned / differences from the reference:
+What I learned:
 
 Recovery fixes the gyro case and breaks the drift case: from GNSS alone the filter cannot tell "I am wrong" from "GNSS is slowly lying".
 It is the position uncertainty that opens the gate. Inflating only heading and bias does not recover at all.
