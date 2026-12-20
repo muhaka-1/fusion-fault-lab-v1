@@ -43,6 +43,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import __version__
 from . import canbus as cb
 from .bench import BUILD, STANDARD, run_bench, stop_all
 from .benchmark import MODES
@@ -50,7 +51,7 @@ from .faults import SCENARIOS
 from .run import metrics, run_scenario
 from .store import Store, clean
 
-VERSION = "0.16.0"
+VERSION = __version__
 SERIES_EVERY = 20          # keep every 20th filter step (5 Hz) in the stored time series
 WEB = pathlib.Path(__file__).parent / "web"                       # the dashboard: html, css, js
 RESULTS = pathlib.Path(__file__).resolve().parents[2] / "docs" / "results.json"   # written by M6
@@ -202,15 +203,22 @@ def create_app(db: str = "data/fusionlab.db", tap: bool = True, bus_port: int | 
         run_id = store.create_run(kind, params)
 
         def work():
+            error = None
             try:
                 summary, checks = jobs[kind](params)
-                store.finish_run(run_id, summary, checks)
             except Exception as e:                    # the run fails, the server goes on
-                store.fail_run(run_id, f"{type(e).__name__}: {e}")
+                error = f"{type(e).__name__}: {e}"
                 traceback.print_exc()
             finally:
+                # free the bench BEFORE the result is visible: a client that sees 'done' or 'failed'
+                # and starts the next drive at once must not get 409 (M17: this was the other way
+                # round, and on a slow disk the gap was wide enough to hit)
                 if lock is not None:
                     lock.release()
+            if error is None:
+                store.finish_run(run_id, summary, checks)
+            else:
+                store.fail_run(run_id, error)
 
         threading.Thread(target=work, daemon=True, name=f"{kind}-{run_id}").start()
         return run_id

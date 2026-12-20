@@ -9,6 +9,7 @@
 #include "canbus.h"
 #include "clock.h"
 #include "e2e.h"
+#include "version.h"
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -89,6 +90,7 @@ static void draw(bool lost, const msg_cluster_a_t *a, const msg_cluster_b_t *b)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--version")) { printf("display_term %s\n", FC_VERSION); return 0; }
     const bool plain = argc > 1 && !strcmp(argv[1], "--plain");
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);

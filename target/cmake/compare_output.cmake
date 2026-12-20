@@ -1,0 +1,16 @@
+# M17: run EXE (through EMU when cross-compiling) and compare its output with the file REF.
+# Used by ctest to prove that can_vectors gives byte-identical frames on another CPU.
+if(EMU)
+  execute_process(COMMAND ${EMU} ${EXE} OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+else()
+  execute_process(COMMAND ${EXE} OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+endif()
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "${EXE} exited with ${rc}")
+endif()
+file(READ ${REF} ref)
+string(REPLACE "\r\n" "\n" ref "${ref}")
+if(NOT out STREQUAL ref)
+  message(FATAL_ERROR "output of ${EXE} differs from ${REF}")
+endif()
+message(STATUS "identical to ${REF}")

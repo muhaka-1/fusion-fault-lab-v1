@@ -2,6 +2,7 @@
 #   tests:      every push and pull request, Linux + Windows, Python 3.11 + 3.12 (M16: also the dashboard's JS)
 #   c-target:   the C code (from M7): gcc with sanitizers, clang, and MSYS2 gcc on Windows;
 #               on Linux also the system tests (M11, M13: nav in the loop, M14: the bench, M15: the bench through the backend) and the parity (M12)
+#   c-target-aarch64: (M17) the Pi's CPU: cross-build, tests under qemu, parity on ARM64
 #   benchmark:  after the tests pass on main, or by hand (Actions tab -> CI -> Run workflow);
 #               redraws the plots, runs the benchmark, uploads them as a downloadable artifact
 name: CI
@@ -87,6 +88,33 @@ jobs:
         run: |
           python -m pip install pytest numpy scipy fastapi httpx
           python -m pytest -q tests/test_system.py tests/test_can_contract.py tests/test_parity.py
+
+  c-target-aarch64:
+    # M17: the Raspberry Pi's CPU. Cross-compile with gcc for aarch64, run the unit tests and the CAN
+    # vectors under qemu, and check that the C filter gives bit-identical numbers to the x86_64 build.
+    name: C target (aarch64 cross, tests under qemu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the cross-compiler and qemu
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Configure, build, test under qemu
+        run: |
+          cmake -S target -B build-a64 -DCMAKE_TOOLCHAIN_FILE=$PWD/target/cmake/linux-aarch64.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-a64 -j
+          ctest --test-dir build-a64 --output-on-failure
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Native build, then parity and release tests (aarch64 vs Python, aarch64 vs x86_64)
+        run: |
+          cmake -S target -B target/build && cmake --build target/build -j
+          python -m pip install pytest numpy scipy
+          printf '#!/bin/sh\nexec qemu-aarch64 -L /usr/aarch64-linux-gnu %s/build-a64/nav_replay "$@"\n' "$PWD" > nav_replay_a64
+          chmod +x nav_replay_a64
+          NAV_REPLAY=$PWD/nav_replay_a64 python -m pytest -q tests/test_parity.py
+          python -m pytest -q tests/test_release.py
 
   c-target-windows:
     name: C target (Windows, MSYS2 gcc)

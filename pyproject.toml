@@ -1,7 +1,7 @@
 [project]
 name = "fusionlab"
-version = "0.1.0"
-description = "Sensor fusion with fault detection, built module by module (M1: simulator)"
+version = "1.0.0"
+description = "Sensor fusion with fault detection and a supervised instrument cluster: Python bench, C11 target for QNX"
 requires-python = ">=3.10"
 dependencies = ["numpy", "scipy", "matplotlib"]
 

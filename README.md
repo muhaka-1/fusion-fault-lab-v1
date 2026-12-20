@@ -1,4 +1,4 @@
-# fusion-fault-lab (v1, built module by module)
+# fusion-fault-lab (v1.0.0, built module by module)
 
 [![CI](https://github.com/muhaka-1/fusion-fault-lab-v1/actions/workflows/ci.yml/badge.svg)](https://github.com/muhaka-1/fusion-fault-lab-v1/actions/workflows/ci.yml)
 
@@ -23,7 +23,7 @@ module at a time; each module ends in tests that pass.
 | M14 · Bench | done |
 | M15 · Backend and benchctl | done |
 | M16 · Dashboard | done |
-| M17 · QNX on the Pi, release | next |
+| M17 · QNX on the Pi, release | done: 1.0.0 (Pi measurements: [docs/qnx_pi.md](docs/qnx_pi.md)) |
 
 ## M1 · Simulator
 
@@ -607,4 +607,78 @@ python3 -m fusionlab.backend                                 # open http://127.0
 ![the scenario lab: gnss_drift in all three modes](docs/m16_dashboard.png)
 
 ![the Bench tab after a drive](docs/m16_bench_tab.png)
+
+## M17 · QNX on the Pi, release
+
+The target was always meant for a Raspberry Pi 4 with QNX. M17 makes it ready for that board,
+measures what a real-time OS is for, and turns the lab into a versioned release: **1.0.0**.
+
+### The Pi's CPU, proven without a Pi
+
+`target/cmake/linux-aarch64.cmake` cross-compiles the C target for 64-bit ARM (the Pi 4's
+Cortex-A72); ctest then runs the tests under qemu. `target/cmake/qnx800-aarch64le.cmake` does the
+same with QNX's `qcc`. Verified here with the ARM64 build:
+
+| Check | Result |
+|---|---|
+| build with `-Werror` | clean |
+| unit tests under qemu | 73/73 |
+| `can_vectors` | byte-identical to the reference |
+| EKF parity with Python (`NAV_REPLAY=` a qemu wrapper) | 12/12 |
+| C filter, ARM64 vs x86_64 | bit-identical over 12 002 output lines |
+| M14 bench drive against ARM64 `nav` + `cluster_core` | 26 of 26 |
+
+Running on QNX and on the board needs the SDP and a Pi: [docs/qnx_pi.md](docs/qnx_pi.md) is the
+step-by-step guide, with a table to fill in.
+
+### What a real-time OS is for: cycle timing
+
+`cluster_core` now measures how late every 10 ms cycle starts and prints it when it stops
+(`cycle_stats.c`, unit-tested). Measuring found a bug before it found anything about the OS:
+
+| cluster_core on this PC (600 cycles idle, 300 under load) | mean | max |
+|---|---|---|
+| before: `poll()` rounded the wait **up** to whole ms | 601 us | 1142 us |
+| after: whole ms in `poll()`, the rest with `clock_nanosleep` | 84 us | 379 us |
+| both CPU cores busy, normal priority | 82 us | **3743 us** |
+| both CPU cores busy, `--prio 20` (SCHED_FIFO) | 16 us | **23 us** |
+
+A busy machine can delay the decider by milliseconds; a real-time priority makes it wait for nothing
+but its own cycle. That is the case for QNX, and the Pi numbers go in the table in the guide.
+
+### Two machines, one bus
+
+The bench stays on the PC; the target runs on the Pi; the frames cross Ethernet as UDP multicast.
+`CANBUS_IF` on each side picks the network card. Multicast fails silently, so:
+
+* `python -m fusionlab.buscheck` lists every message on the bus with rate, E2E result and **sender
+  address**, and says what to check when nothing arrives (CANBUS_IF, subnet, WSL2 NAT, firewall).
+* `canbus_udp.c` used to ignore a refused `IP_MULTICAST_IF`; frames then left on the wrong card with
+  no error. It now tries both forms of the option and warns. (Found because qemu refuses it.)
+* `scripts/pi/deploy.sh` copies a build to the Pi and runs the tests there;
+  `scripts/pi/run_target.sh <pi address>` starts nav (prio 15) and cluster_core (prio 20) with
+  display_term in front, and prints the cycle timing on Ctrl+C.
+
+### The release
+
+* One version, `1.0.0`, in `fusionlab.__version__`, `pyproject.toml`, `target/include/version.h`,
+  `project()` and `CHANGELOG.md`; `tests/test_release.py` fails if any disagrees. The programs
+  answer `--version`.
+* `python3 scripts/release.py` builds every target this machine can (`--list` says which and why
+  not), runs the tests (natively, under qemu), packs each with its run script and docs, and adds the
+  wheel and `SHA256SUMS`.
+* `.github/workflows/release.yml`: push the tag `v1.0.0` and GitHub builds the same files, checks
+  the tag against the code, and publishes a release with the CHANGELOG entry as notes. A new CI job
+  builds for aarch64 and runs the tests and parity under qemu on every push.
+
+```bash
+# WSL: the cross-compiler and qemu
+sudo apt install gcc-aarch64-linux-gnu qemu-user
+cmake -S target -B build-a64 -DCMAKE_TOOLCHAIN_FILE=$PWD/target/cmake/linux-aarch64.cmake
+cmake --build build-a64 && ctest --test-dir build-a64 --output-on-failure
+
+python3 -m pytest -q tests/test_release.py tests/test_buscheck.py
+python3 scripts/release.py                          # dist/: 2 tarballs, the wheel, SHA256SUMS
+target/build/cluster_core --prio 20                 # Ctrl+C after a while: the cycle timing
+```
 

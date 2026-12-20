@@ -6,6 +6,8 @@ import time
 
 import pytest
 
+import fusionlab
+
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
@@ -46,7 +48,7 @@ def client(gate):
 
 def test_health_and_scenarios(client):
     h = client.get("/api/health").json()
-    assert h["version"].startswith("0.16") and h["bus_tap"] is False
+    assert h["version"] == fusionlab.__version__ and h["bus_tap"] is False
     sc = client.get("/api/scenarios").json()
     assert "gnss_jump" in [s["name"] for s in sc["scenarios"]] and sc["modes"] == ["off", "gating", "gating+recovery"]
 
@@ -145,3 +147,14 @@ def test_the_bus_tap_decodes_good_frames_and_counts_bad_ones():
     assert m["counts"]["BAD_CRC"] == 1
     # The frame after the damaged one is fine, but its counter skipped one: OK_SOME_LOST, not OK.
     assert m["counts"]["OK_SOME_LOST"] == 1 and m["e2e"] == "OK"
+
+
+def test_a_finished_drive_has_already_freed_the_bench(client, gate):
+    """M17: the status may only say done/failed once the lock is free, so start-after-finish never 409s."""
+    gate.set()
+    for seed in (1, 13, 2, 13, 3):                     # 13 makes the fake bench crash
+        r = client.post("/api/runs/bench", json={"seed": seed})
+        assert r.status_code == 202, f"seed {seed}: {r.status_code} {r.text}"
+        run = _wait(client, r.json()["id"])
+        assert run["status"] == ("failed" if seed == 13 else "done")
+

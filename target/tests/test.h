@@ -25,4 +25,5 @@ void suite_e2e(void);   /* M7 */
 void suite_msg(void);   /* M8 */
 void suite_core(void);  /* M9, M10 */
 void suite_nav(void);   /* M12 */
+void suite_cycle(void); /* M17 */
 #endif

@@ -3,6 +3,8 @@
 #include "canbus.h"
 #include "clock.h"
 #include "nav_node.h"
+#include "rt.h"
+#include "version.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,27 +15,30 @@ static void on_signal(int s) { (void)s; stop = 1; }
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: nav [--no-gating] [--lockout N] [--gate P] [-v]\n");
+    fprintf(stderr, "usage: nav [--no-gating] [--lockout N] [--gate P] [--prio N] [-v] [--version]\n");
 }
 
 int main(int argc, char **argv)
 {
     nav_node_config_t cfg = nav_node_default_config();
-    int verbose = 0;
+    int verbose = 0, prio = 0;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--no-gating")) cfg.gating = false;
         else if (!strcmp(argv[i], "--lockout") && i + 1 < argc) cfg.ekf.lockout_rejects = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--gate") && i + 1 < argc) cfg.ekf.gate_prob = atof(argv[++i]);
         else if (!strcmp(argv[i], "-v")) verbose = 1;
+        else if (!strcmp(argv[i], "--prio") && i + 1 < argc) prio = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--version")) { printf("nav %s\n", FC_VERSION); return 0; }
         else { usage(); return 2; }
     }
+    if (prio > 0) rt_set_fifo_priority("nav", prio);
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     canbus_t bus;
     if (canbus_open(&bus) != 0) return 1;
     nav_node_t n;
     nav_node_init(&n, &cfg);
-    fprintf(stderr, "nav: running (gating %s, lockout %d, gate %.4f)\n", cfg.gating ? "on" : "off",
+    fprintf(stderr, "nav %s: running (gating %s, lockout %d, gate %.4f)\n", FC_VERSION, cfg.gating ? "on" : "off",
             cfg.ekf.lockout_rejects, cfg.ekf.gate_prob);
     static const char *ST[] = { "NOMINAL", "DEGRADED", "UNAVAILABLE", "ALIGNING" };
     nav_status_t last = NAV_INIT;

@@ -5,3 +5,7 @@ __pycache__/
 target/build*/
 data/
 *.db
+build-a64/
+build-qnx/
+build-release/
+dist/

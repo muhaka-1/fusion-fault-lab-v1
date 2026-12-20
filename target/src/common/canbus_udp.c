@@ -46,10 +46,20 @@ int canbus_open(canbus_t *bus)
     mr.imr_multiaddr = g;
     mr.imr_interface = i;
     if (setsockopt(bus->fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mr, sizeof mr) < 0) { perror("canbus: join group"); close(bus->fd); return -1; }
+    /* M17: check these. A stack that refuses one does not fail the send later: the frames simply
+     * leave on another network card (no IP_MULTICAST_IF) or are not heard locally (no LOOP), and
+     * the bus is silent with no error anywhere. */
     const unsigned char loop = 1, ttl = 1;
-    setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop);
-    setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl);
-    setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_IF, &i, sizeof i);
+    if (setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop) < 0)
+        perror("canbus: WARNING IP_MULTICAST_LOOP (nodes on this machine may not hear each other)");
+    if (setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl) < 0)
+        perror("canbus: WARNING IP_MULTICAST_TTL");
+    /* BSD stacks (QNX io-sock) take a struct in_addr; Linux also takes a struct ip_mreq */
+    if (setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_IF, &i, sizeof i) < 0 &&
+        setsockopt(bus->fd, IPPROTO_IP, IP_MULTICAST_IF, &mr, sizeof mr) < 0) {
+        perror("canbus: WARNING IP_MULTICAST_IF");
+        fprintf(stderr, "canbus: WARNING frames will leave on the default interface, not %s\n", ifa);
+    }
     a.sin_addr = g;
     memcpy(bus->addr, &a, sizeof a);
     return 0;

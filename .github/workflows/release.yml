@@ -1,0 +1,45 @@
+# M17: a release. Push a tag v<version> (it must match fusionlab.__version__) and this workflow
+# builds the same files as `python3 scripts/release.py` does locally (Linux x86_64 and aarch64,
+# tested natively and under qemu, plus the Python wheel and SHA256SUMS) and attaches them to a
+# GitHub release. The QNX build needs the licensed SDP, so it is built on your own machine and can
+# be added to the release afterwards: gh release upload v1.0.0 dist/*qnx800*.tar.gz
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write              # to create the release and upload its files
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -e ".[dev]"
+      - name: The tag must match the version in the code
+        run: |
+          v=$(python -c "import fusionlab; print(fusionlab.__version__)")
+          test "${GITHUB_REF_NAME}" = "v$v" || { echo "tag ${GITHUB_REF_NAME} but the code says $v"; exit 1; }
+      - name: All tests
+        run: |
+          cmake -S target -B target/build && cmake --build target/build -j
+          python -m pytest -q
+      - name: Build the release files
+        run: python scripts/release.py --targets linux-x86_64,linux-aarch64
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk '/^## /{n++} n==1' CHANGELOG.md)
+          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.whl dist/SHA256SUMS \
+            --title "fusion-fault-lab ${GITHUB_REF_NAME}" --notes "$notes"

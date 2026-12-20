@@ -7,6 +7,7 @@ Needs nav_replay built for this OS (cmake -S target -B target/build && cmake --b
 Skipped otherwise, e.g. in Git Bash on Windows when the C target was built in WSL.
 """
 import io
+import os
 import pathlib
 import subprocess
 
@@ -22,6 +23,9 @@ SEED = 3
 
 
 def nav_replay() -> pathlib.Path:
+    # M17: NAV_REPLAY points at another binary, e.g. a wrapper that runs the ARM64 build under qemu
+    if os.environ.get("NAV_REPLAY"):
+        return pathlib.Path(os.environ["NAV_REPLAY"])
     for exe in (BUILD / "nav_replay", BUILD / "nav_replay.exe"):
         if exe.exists():
             try:
